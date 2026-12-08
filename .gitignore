@@ -1,0 +1,35 @@
+# Environment variables & secrets
+.env
+*.env
+.env.*
+!.env.example
+
+# Python / FastAPI
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# PostgreSQL (local data & dumps)
+pgdata/
+*.dump
+
+# IDE & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
