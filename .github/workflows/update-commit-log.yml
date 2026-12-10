@@ -33,6 +33,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import subprocess
           from datetime import datetime, timedelta, timezone
           from pathlib import Path
 
@@ -77,7 +78,7 @@ jobs:
           def esc(text: str) -> str:
               return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
 
-          def fmt_files(commit: dict) -> str:
+          def fmt_files(commit: dict, branch_name: str, sha: str) -> str:
               items = []
               for f in commit.get("added") or []:
                   items.append(f"`+{esc(Path(f).name)}`")
@@ -85,6 +86,21 @@ jobs:
                   items.append(f"`~{esc(Path(f).name)}`")
               for f in commit.get("removed") or []:
                   items.append(f"`-{esc(Path(f).name)}`")
+              if not items and sha:
+                  if branch_name != "main":
+                      subprocess.run(["git", "fetch", "origin", branch_name], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  proc = subprocess.run(
+                      ["git", "-c", "core.quotepath=false", "diff-tree", "--no-commit-id", "--name-status", "-r", "--root", sha],
+                      capture_output=True, text=True, encoding="utf-8", errors="replace"
+                  )
+                  for line in proc.stdout.splitlines():
+                      parts = line.split("\t")
+                      if len(parts) < 2:
+                          continue
+                      st = parts[0]
+                      fname = Path(parts[-1]).name
+                      prefix = "+" if st.startswith("A") else ("-" if st.startswith("D") else "~")
+                      items.append(f"`{prefix}{esc(fname)}`")
               if not items:
                   return "-"
               if len(items) <= 3:
@@ -120,7 +136,7 @@ jobs:
 
               url = c.get("url") or f"https://github.com/{repo}/commit/{sha}"
               kst_time = to_kst(c.get("timestamp") or "")
-              files_col = fmt_files(c)
+              files_col = fmt_files(c, branch, sha)
 
               row = f"| {kst_time} | {esc(author_disp)} | `{esc(branch)}` | {files_col} | {esc(first_line)} | [`{short_sha}`]({url}) |"
               new_rows.append(row)
