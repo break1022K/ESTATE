@@ -1,0 +1,140 @@
+name: Update Commit Log
+
+on:
+  push:
+    branches:
+      - '**'
+    paths-ignore:
+      - 'Documentation/업데이트기록.md'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-commit-log
+  cancel-in-progress: false
+
+jobs:
+  update-log:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.deleted == false &&
+      github.actor != 'github-actions[bot]' &&
+      !startsWith(github.event.head_commit.message, 'chore(log):')
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Append push commits to Documentation/업데이트기록.md
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          KST = timezone(timedelta(hours=9))
+          LOG_PATH = Path("Documentation/업데이트기록.md")
+          HEADER = """# GitHub 업데이트 기록 (자동 관리)
+
+          > **주의: 이 파일은 GitHub Actions가 자동으로 기록합니다. Git 충돌 방지를 위해 팀원이 직접 수정하지 마세요.**
+
+          | 날짜/시간 (KST) | 작성자 | 브랜치 | 커밋 메시지 | 커밋 |
+          |---|---|---|---|---|
+          """
+          SEPARATOR = "|---|---|---|---|---|"
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          ref = event.get("ref", "")
+          if not ref.startswith("refs/heads/"):
+              raise SystemExit(0)
+          branch = ref[len("refs/heads/"):]
+
+          commits = event.get("commits") or []
+          if not commits and event.get("head_commit"):
+              commits = [event["head_commit"]]
+
+          if not LOG_PATH.exists():
+              LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+              LOG_PATH.write_text(HEADER, encoding="utf-8")
+
+          content = LOG_PATH.read_text(encoding="utf-8")
+          existing_lines = content.splitlines()
+
+          def to_kst(ts: str) -> str:
+              if ts:
+                  try:
+                      dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                      return dt.astimezone(KST).strftime("%Y-%m-%d %H:%M:%S")
+                  except ValueError:
+                      pass
+              return datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+          def esc(text: str) -> str:
+              return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          actor = os.environ.get("GITHUB_ACTOR", "unknown")
+
+          new_rows = []
+          for c in commits:
+              full_msg = c.get("message") or ""
+              first_line = full_msg.splitlines()[0].strip() if full_msg else "(no message)"
+              if first_line.startswith("chore(log):") or "[skip ci]" in full_msg:
+                  continue
+
+              sha = c.get("id") or ""
+              if not sha:
+                  continue
+              short_sha = sha[:7]
+
+              # Skip if this exact branch + commit is already logged
+              if any(f"| `{branch}` |" in line and f"[`{short_sha}`]" in line for line in existing_lines):
+                  continue
+
+              author = c.get("author") or {}
+              name = (author.get("name") or actor).strip()
+              username = (author.get("username") or "").strip()
+              if username and username.lower() != name.lower():
+                  author_disp = f"{name} (@{username})"
+              else:
+                  author_disp = name
+
+              url = c.get("url") or f"https://github.com/{repo}/commit/{sha}"
+              kst_time = to_kst(c.get("timestamp") or "")
+
+              row = f"| {kst_time} | {esc(author_disp)} | `{esc(branch)}` | {esc(first_line)} | [`{short_sha}`]({url}) |"
+              new_rows.append(row)
+
+          if not new_rows:
+              print("No new commits to log.")
+              raise SystemExit(0)
+
+          # Newest commit on top
+          new_rows.reverse()
+
+          sep_idx = next((i for i, line in enumerate(existing_lines) if line.strip() == SEPARATOR), None)
+          if sep_idx is None:
+              updated = HEADER.rstrip("\n") + "\n" + "\n".join(new_rows) + "\n"
+          else:
+              out_lines = existing_lines[:sep_idx + 1] + new_rows + existing_lines[sep_idx + 1:]
+              updated = "\n".join(out_lines) + "\n"
+
+          LOG_PATH.write_text(updated, encoding="utf-8")
+          print(f"Added {len(new_rows)} row(s) to {LOG_PATH}")
+          PY
+
+      - name: Commit and push updated log to main
+        run: |
+          if git diff --quiet -- "Documentation/업데이트기록.md"; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Documentation/업데이트기록.md"
+          git commit -m "chore(log): 업데이트 기록 자동 반영 [skip ci]"
+          git push origin main
