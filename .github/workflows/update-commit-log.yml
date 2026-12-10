@@ -40,12 +40,13 @@ jobs:
           LOG_PATH = Path("Documentation/업데이트기록.md")
           HEADER = """# GitHub 업데이트 기록 (자동 관리)
 
-          > **주의: 이 파일은 GitHub Actions가 자동으로 기록합니다. Git 충돌 방지를 위해 팀원이 직접 수정하지 마세요.**
+          > **주의: 이 파일은 GitHub Actions가 자동으로 기록합니다. Git 충돌 방지를 위해 팀원이 직접 수정하지 마세요.**  
+          > 변경 파일 표기: `+` 추가 / `~` 수정 / `-` 삭제
 
-          | 날짜/시간 (KST) | 작성자 | 브랜치 | 커밋 메시지 | 커밋 |
-          |---|---|---|---|---|
+          | 날짜/시간 (KST) | 작성자 | 브랜치 | 변경 파일 | 커밋 메시지 | 커밋 |
+          |---|---|---|---|---|---|
           """
-          SEPARATOR = "|---|---|---|---|---|"
+          SEPARATOR = "|---|---|---|---|---|---|"
 
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
           ref = event.get("ref", "")
@@ -76,6 +77,20 @@ jobs:
           def esc(text: str) -> str:
               return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
 
+          def fmt_files(commit: dict) -> str:
+              items = []
+              for f in commit.get("added") or []:
+                  items.append(f"`+{esc(Path(f).name)}`")
+              for f in commit.get("modified") or []:
+                  items.append(f"`~{esc(Path(f).name)}`")
+              for f in commit.get("removed") or []:
+                  items.append(f"`-{esc(Path(f).name)}`")
+              if not items:
+                  return "-"
+              if len(items) <= 3:
+                  return ", ".join(items)
+              return ", ".join(items[:3]) + f" 외 {len(items) - 3}건"
+
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           actor = os.environ.get("GITHUB_ACTOR", "unknown")
 
@@ -105,8 +120,9 @@ jobs:
 
               url = c.get("url") or f"https://github.com/{repo}/commit/{sha}"
               kst_time = to_kst(c.get("timestamp") or "")
+              files_col = fmt_files(c)
 
-              row = f"| {kst_time} | {esc(author_disp)} | `{esc(branch)}` | {esc(first_line)} | [`{short_sha}`]({url}) |"
+              row = f"| {kst_time} | {esc(author_disp)} | `{esc(branch)}` | {files_col} | {esc(first_line)} | [`{short_sha}`]({url}) |"
               new_rows.append(row)
 
           if not new_rows:
