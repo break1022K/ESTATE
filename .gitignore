@@ -31,5 +31,7 @@ pgdata/
 Thumbs.db
 desktop.ini
 
-# Logs
+# Logs & Local Raw Data
+logs/
 *.log
+data/
